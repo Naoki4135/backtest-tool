@@ -35,6 +35,9 @@ def generate_charts(result: BacktestResult) -> list[str]:
         path = _plot_pnl_distribution(result)
         saved.append(path)
 
+        path = _plot_cumulative_pnl(result)
+        saved.append(path)
+
     plt.close("all")
     return saved
 
@@ -203,5 +206,57 @@ def _plot_pnl_distribution(result: BacktestResult) -> str:
     fig.tight_layout()
 
     path = os.path.join(result.config.output_dir, "pnl_distribution.png")
+    fig.savefig(path, dpi=150, bbox_inches="tight")
+    return path
+
+
+def _plot_cumulative_pnl(result: BacktestResult) -> str:
+    """Plot cumulative PnL over time (per-trade basis)."""
+    fig, ax = plt.subplots(figsize=(14, 6))
+
+    trades = result.trades
+    exit_times = [t.exit_time for t in trades]
+    pnls = [t.pnl for t in trades]
+    cum_pnl = np.cumsum(pnls)
+
+    # Step line for cumulative PnL
+    ax.step(exit_times, cum_pnl, where="post", color="#00d4aa", linewidth=1.5)
+
+    # Fill green above zero, red below zero
+    ax.fill_between(
+        exit_times, cum_pnl, 0,
+        where=cum_pnl >= 0, step="post",
+        alpha=0.2, color="#00d4aa",
+    )
+    ax.fill_between(
+        exit_times, cum_pnl, 0,
+        where=cum_pnl < 0, step="post",
+        alpha=0.2, color="#ff4444",
+    )
+
+    # Markers colored by win/loss
+    colors = ["#00d4aa" if p > 0 else "#ff4444" for p in pnls]
+    ax.scatter(exit_times, cum_pnl, c=colors, s=40, zorder=5, edgecolors="white", linewidths=0.5)
+
+    # Zero line
+    ax.axhline(0, color="white", linestyle="--", alpha=0.4)
+
+    metrics = result.metrics
+    total_pnl = metrics.get("total_pnl", cum_pnl[-1])
+    win_rate = metrics.get("win_rate", 0)
+    title = (
+        f"Cumulative PnL | "
+        f"Total: {'+' if total_pnl >= 0 else ''}${total_pnl:,.2f} | "
+        f"Win Rate: {win_rate:.1f}% | "
+        f"{len(trades)} trades"
+    )
+    ax.set_title(title, fontsize=12)
+    ax.set_xlabel("Date")
+    ax.set_ylabel("Cumulative PnL (USDT)")
+    ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m-%d"))
+    fig.autofmt_xdate()
+    fig.tight_layout()
+
+    path = os.path.join(result.config.output_dir, "cumulative_pnl.png")
     fig.savefig(path, dpi=150, bbox_inches="tight")
     return path
